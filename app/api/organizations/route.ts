@@ -4,20 +4,16 @@ import { db } from "@/lib/db";
 import { organizations, members, users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { generateId } from "@/lib/utils/id";
+import { getPlan } from "@/lib/billing/plans";
+import { writeAuditLog } from "@/lib/billing/audit";
 
 export const runtime = "nodejs";
 
-/**
- * POST /api/organizations
- * Create a real organization + membership for the current user.
- * Body: { name: string, vertical?: string, slug?: string }
- */
 export async function POST(req: NextRequest) {
   try {
     const session = await auth.api.getSession({ headers: req.headers });
     let userId = session?.user?.id;
 
-    // Demo fallback: ensure a user row exists so onboarding works without full auth yet
     if (!userId) {
       userId = "demo-user";
       const existing = await db
@@ -50,12 +46,17 @@ export async function POST(req: NextRequest) {
         .slice(0, 48) || "workspace";
     const slug = `${baseSlug}-${generateId(6)}`;
 
+    const plan = getPlan("free");
     const [org] = await db
       .insert(organizations)
       .values({
         name,
         slug,
         vertical,
+        plan: plan.id,
+        seatLimit: plan.seatLimit,
+        deepRunLimit: plan.deepRunLimit,
+        documentLimit: plan.documentLimit,
       })
       .returning();
 
@@ -63,6 +64,14 @@ export async function POST(req: NextRequest) {
       organizationId: org.id,
       userId,
       role: "owner",
+    });
+
+    await writeAuditLog({
+      organizationId: org.id,
+      userId,
+      action: "organization.create",
+      resource: org.id,
+      metadata: { name, vertical, plan: plan.id },
     });
 
     return Response.json({ organization: org });
@@ -75,10 +84,6 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/**
- * GET /api/organizations
- * List organizations the current user belongs to.
- */
 export async function GET(req: NextRequest) {
   try {
     const session = await auth.api.getSession({ headers: req.headers });
@@ -90,6 +95,7 @@ export async function GET(req: NextRequest) {
         name: organizations.name,
         slug: organizations.slug,
         vertical: organizations.vertical,
+        plan: organizations.plan,
         role: members.role,
         createdAt: organizations.createdAt,
       })

@@ -5,25 +5,16 @@ import {
   listDocuments,
   deleteDocument,
 } from "@/lib/knowledge/store";
+import { assertWithinLimits, recordUsage } from "@/lib/billing/usage";
+import { writeAuditLog } from "@/lib/billing/audit";
 
 export const runtime = "nodejs";
 
-/**
- * GET /api/knowledge?organizationId=...
- * List documents for an organization.
- *
- * POST /api/knowledge
- * Body: { organizationId, title, content, source?, mimeType? }
- * Ingest a text document.
- *
- * DELETE /api/knowledge?organizationId=...&documentId=...
- */
 export async function GET(req: NextRequest) {
   const organizationId = req.nextUrl.searchParams.get("organizationId");
   if (!organizationId) {
     return Response.json({ error: "organizationId required" }, { status: 400 });
   }
-
   const docs = await listDocuments(organizationId);
   return Response.json({ documents: docs });
 }
@@ -31,9 +22,6 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const session = await auth.api.getSession({ headers: req.headers });
-    // Demo mode allows unauthenticated ingest
-    void session;
-
     const body = await req.json();
     const { organizationId, title, content, source, mimeType, metadata } = body;
 
@@ -44,6 +32,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const limitError = await assertWithinLimits(organizationId, "document_ingest");
+    if (limitError) {
+      return Response.json({ error: limitError }, { status: 402 });
+    }
+
     const doc = await ingestDocument({
       organizationId,
       title,
@@ -51,6 +44,20 @@ export async function POST(req: NextRequest) {
       source,
       mimeType,
       metadata,
+    });
+
+    await recordUsage({
+      organizationId,
+      userId: session?.user?.id,
+      kind: "document_ingest",
+      metadata: { title },
+    });
+    await writeAuditLog({
+      organizationId,
+      userId: session?.user?.id,
+      action: "knowledge.ingest",
+      resource: doc.id,
+      metadata: { title },
     });
 
     return Response.json({ document: doc });
@@ -66,14 +73,12 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const organizationId = req.nextUrl.searchParams.get("organizationId");
   const documentId = req.nextUrl.searchParams.get("documentId");
-
   if (!organizationId || !documentId) {
     return Response.json(
       { error: "organizationId and documentId required" },
       { status: 400 }
     );
   }
-
   await deleteDocument(organizationId, documentId);
   return Response.json({ ok: true });
 }
