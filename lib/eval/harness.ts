@@ -110,7 +110,7 @@ Reply with JSON only: {"faithfulness": 0.0, "reason": "..."}`,
         }
       }
     } catch {
-      /* keep rule-based score */
+      /* keep rule-based */
     }
   }
 
@@ -130,8 +130,15 @@ Reply with JSON only: {"faithfulness": 0.0, "reason": "..."}`,
 
 export async function runGoldenSet(
   organizationId: string,
-  cases = ENTERPRISE_GOLDEN_SET
-): Promise<{ scores: CaseScore[]; average: number }> {
+  cases = ENTERPRISE_GOLDEN_SET,
+  passThreshold = 0.7
+): Promise<{
+  scores: CaseScore[];
+  cases: CaseScore[];
+  average: number;
+  passRate: number;
+  passThreshold: number;
+}> {
   const scores: CaseScore[] = [];
   for (const c of cases) {
     const score = await evaluateCase(c, organizationId);
@@ -139,5 +146,13 @@ export async function runGoldenSet(
   }
   const average =
     scores.reduce((s, x) => s + x.overall, 0) / (scores.length || 1);
-  return { scores, average };
+  const passed = scores.filter((s) => s.overall >= passThreshold).length;
+  const passRate = passed / (scores.length || 1);
+  return {
+    scores,
+    cases: scores,
+    average,
+    passRate,
+    passThreshold,
+  };
 }

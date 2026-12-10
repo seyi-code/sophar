@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import Stripe from "stripe";
 import { applyPlanToOrganization } from "@/lib/billing/stripe";
 import type { PlanId } from "@/lib/billing/plans";
 import { writeAuditLog } from "@/lib/billing/audit";
@@ -6,29 +7,38 @@ import { writeAuditLog } from "@/lib/billing/audit";
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const secret = process.env.STRIPE_SECRET_KEY;
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
   const raw = await req.text();
 
-  if (secret) {
+  let event: Stripe.Event;
+
+  if (secret && webhookSecret) {
+    const stripe = new Stripe(secret);
     const sig = req.headers.get("stripe-signature");
     if (!sig) {
-      return Response.json({ error: "Missing signature" }, { status: 400 });
+      return Response.json({ error: "Missing stripe-signature" }, { status: 400 });
     }
-  }
-
-  let event: {
-    type: string;
-    data: { object: Record<string, unknown> };
-  };
-  try {
-    event = JSON.parse(raw);
-  } catch {
-    return Response.json({ error: "Invalid JSON" }, { status: 400 });
+    try {
+      event = stripe.webhooks.constructEvent(raw, sig, webhookSecret);
+    } catch (err) {
+      console.error("[stripe webhook] signature", err);
+      return Response.json(
+        { error: err instanceof Error ? err.message : "Invalid signature" },
+        { status: 400 }
+      );
+    }
+  } else {
+    try {
+      event = JSON.parse(raw) as Stripe.Event;
+    } catch {
+      return Response.json({ error: "Invalid JSON" }, { status: 400 });
+    }
   }
 
   try {
     if (event.type === "checkout.session.completed") {
-      const obj = event.data.object;
+      const obj = event.data.object as Stripe.Checkout.Session;
       const meta = (obj.metadata || {}) as Record<string, string>;
       const organizationId =
         meta.organizationId ||
@@ -53,9 +63,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (event.type === "customer.subscription.deleted") {
-      const obj = event.data.object;
-      const organizationId = (obj.metadata as Record<string, string> | undefined)
-        ?.organizationId;
+      const obj = event.data.object as Stripe.Subscription;
+      const organizationId = (obj.metadata || {}).organizationId;
       if (organizationId) {
         await applyPlanToOrganization(organizationId, "free");
         await writeAuditLog({
