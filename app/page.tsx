@@ -6,6 +6,7 @@ import { ChatInput } from "@/components/chat/ChatInput";
 import { KnowledgePanel } from "@/components/knowledge/KnowledgePanel";
 import { Onboarding } from "@/components/onboarding/Onboarding";
 import { UsageDashboard } from "@/components/billing/UsageDashboard";
+import { VerticalSwitcher } from "@/components/workspace/VerticalSwitcher";
 import type { AgentStep, MessagePart, Citation } from "@/lib/db/schema";
 import { BookOpen, Sparkles, Gauge } from "lucide-react";
 
@@ -193,42 +194,64 @@ export default function HomePage() {
   }
 
   return (
-    <div className="flex h-screen flex-col bg-background">
-      <header className="flex items-center justify-between border-b border-border px-4 py-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sophar-600 text-white">
+    <div className="flex h-dvh flex-col bg-background">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sophar-600 text-white">
             <Sparkles className="h-4 w-4" />
           </div>
-          <div>
-            <div className="text-sm font-semibold">Sophar</div>
-            <div className="text-xs text-muted-foreground">
-              {orgName} · {vertical}
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold leading-none">Sophar</div>
+            <div className="max-w-[40vw] truncate text-xs text-muted-foreground sm:max-w-none">
+              {orgName}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <VerticalSwitcher
+            organizationId={orgId}
+            value={vertical}
+            onChange={setVertical}
+          />
           <button
             type="button"
             onClick={() => setUsageOpen(true)}
-            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
+            title="Usage"
           >
-            <Gauge className="h-4 w-4" /> Usage
+            <Gauge className="h-4 w-4" />
+            <span className="hidden sm:inline">Usage</span>
           </button>
           <button
             type="button"
             onClick={() => setKnowledgeOpen(true)}
-            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
+            title="Knowledge"
           >
-            <BookOpen className="h-4 w-4" /> Knowledge
+            <BookOpen className="h-4 w-4" />
+            <span className="hidden sm:inline">Knowledge</span>
           </button>
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-4 py-6">
-        <div className="mx-auto max-w-3xl">
+      <main className="flex-1 overflow-y-auto">
+        {messages.length === 0 && !isLoading ? (
+          <div className="mx-auto flex max-w-lg flex-col items-center px-4 pt-12 text-center sm:pt-24">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-sophar-100 text-sophar-700">
+              <Sparkles className="h-7 w-7" />
+            </div>
+            <h2 className="text-lg font-semibold capitalize sm:text-xl">
+              {vertical.replaceAll("_", " ")} assistant
+            </h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Ask about policies, processes, or product behavior. Sophar researches your knowledge
+              base and answers with citations.
+            </p>
+          </div>
+        ) : (
           <MessageList messages={messages} streamingSteps={streamingSteps} />
-          <div ref={bottomRef} />
-        </div>
+        )}
+        <div ref={bottomRef} />
       </main>
 
       <ChatInput onSubmit={send} onStop={stop} isLoading={isLoading} />
