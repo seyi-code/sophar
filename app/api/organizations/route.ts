@@ -112,3 +112,45 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const session = await auth.api.getSession({ headers: req.headers });
+    const userId = session?.user?.id || "demo-user";
+    const body = await req.json();
+    const organizationId = String(body.organizationId || "");
+    if (!organizationId) {
+      return Response.json({ error: "organizationId required" }, { status: 400 });
+    }
+
+    const updates: Record<string, unknown> = { updatedAt: new Date() };
+    if (body.vertical) updates.vertical = String(body.vertical);
+    if (body.name) updates.name = String(body.name).trim();
+
+    const [org] = await db
+      .update(organizations)
+      .set(updates)
+      .where(eq(organizations.id, organizationId))
+      .returning();
+
+    if (!org) {
+      return Response.json({ error: "Organization not found" }, { status: 404 });
+    }
+
+    await writeAuditLog({
+      organizationId,
+      userId,
+      action: "organization.update",
+      resource: organizationId,
+      metadata: { vertical: body.vertical, name: body.name },
+    });
+
+    return Response.json({ organization: org });
+  } catch (err) {
+    console.error("[organizations PATCH]", err);
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Failed to update organization" },
+      { status: 500 }
+    );
+  }
+}
