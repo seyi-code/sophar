@@ -120,6 +120,7 @@ export const chats = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    vertical: text("vertical").default("enterprise").notNull(),
     title: text("title"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -127,6 +128,7 @@ export const chats = pgTable(
   (t) => ({
     orgIdx: index("chats_org_idx").on(t.organizationId),
     userIdx: index("chats_user_idx").on(t.userId),
+    verticalIdx: index("chats_vertical_idx").on(t.organizationId, t.vertical),
   })
 );
 
