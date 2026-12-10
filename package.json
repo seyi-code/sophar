@@ -1,6 +1,6 @@
 {
   "name": "sophar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Sophar — Specialized knowledge assistant platform with multi-agent orchestration, RAG, generative UI, and enterprise verticals.",
   "scripts": {
@@ -14,7 +14,10 @@
     "db:studio": "drizzle-kit studio",
     "eval": "tsx scripts/run-eval.ts",
     "seed:enterprise": "tsx scripts/seed-enterprise.ts",
-    "seed:legal": "tsx scripts/seed-legal.ts"
+    "seed:legal": "tsx scripts/seed-legal.ts",
+    "seed:financial": "tsx scripts/seed-financial.ts",
+    "seed:academic": "tsx scripts/seed-academic.ts",
+    "seed:healthcare": "tsx scripts/seed-healthcare.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^1.0.0",
