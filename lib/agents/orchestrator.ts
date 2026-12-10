@@ -6,18 +6,7 @@ import {
   runTool,
   type ToolContext,
 } from "@/lib/tools/registry";
-import {
-  ENTERPRISE_RESEARCHER_PROMPT,
-  ENTERPRISE_CRITIC_PROMPT,
-  ENTERPRISE_SYNTHESIZER_PROMPT,
-  ENTERPRISE_SYSTEM_PROMPT,
-} from "@/lib/verticals/enterprise";
-import {
-  LEGAL_RESEARCHER_PROMPT,
-  LEGAL_CRITIC_PROMPT,
-  LEGAL_SYNTHESIZER_PROMPT,
-  LEGAL_SYSTEM_PROMPT,
-} from "@/lib/verticals/legal";
+import { getVertical } from "@/lib/verticals";
 import type { AgentStep, Citation, MessagePart } from "@/lib/db/schema";
 
 export type OrchestratorInput = {
@@ -47,23 +36,13 @@ function getModel() {
 }
 
 function getPrompts(vertical: string) {
-  switch (vertical) {
-    case "legal":
-      return {
-        system: LEGAL_SYSTEM_PROMPT,
-        researcher: LEGAL_RESEARCHER_PROMPT,
-        critic: LEGAL_CRITIC_PROMPT,
-        synthesizer: LEGAL_SYNTHESIZER_PROMPT,
-      };
-    case "enterprise":
-    default:
-      return {
-        system: ENTERPRISE_SYSTEM_PROMPT,
-        researcher: ENTERPRISE_RESEARCHER_PROMPT,
-        critic: ENTERPRISE_CRITIC_PROMPT,
-        synthesizer: ENTERPRISE_SYNTHESIZER_PROMPT,
-      };
-  }
+  const v = getVertical(vertical);
+  return {
+    system: v.systemPrompt,
+    researcher: v.researcherPrompt,
+    critic: v.criticPrompt,
+    synthesizer: v.synthesizerPrompt,
+  };
 }
 
 export async function* runOrchestrator(
@@ -83,7 +62,13 @@ export async function* runOrchestrator(
     typeof lastUser?.content === "string"
       ? lastUser.content
       : Array.isArray(lastUser?.content)
-        ? lastUser.content.map((p: unknown) => (typeof p === "object" && p && "text" in p ? String((p as { text: string }).text) : "")).join(" ")
+        ? lastUser.content
+            .map((p: unknown) =>
+              typeof p === "object" && p && "text" in p
+                ? String((p as { text: string }).text)
+                : ""
+            )
+            .join(" ")
         : "";
 
   const citations: Citation[] = [];
@@ -184,7 +169,12 @@ export async function* runOrchestrator(
       messages: [
         {
           role: "user",
-          content: `Question: ${userQuestion}\n\nResearch findings:\n${researchNotes}\n\nCitations: ${JSON.stringify(citations.map((c) => ({ title: c.title, snippet: c.snippet.slice(0, 120) })))}`,
+          content: `Question: ${userQuestion}\n\nResearch findings:\n${researchNotes}\n\nCitations: ${JSON.stringify(
+            citations.map((c) => ({
+              title: c.title,
+              snippet: c.snippet.slice(0, 120),
+            }))
+          )}`,
         },
       ],
     });
