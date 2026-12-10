@@ -16,14 +16,17 @@ export function KnowledgePanel({
   organizationId,
   open,
   onClose,
+  vertical = "enterprise",
 }: {
   organizationId: string;
   open: boolean;
   onClose: () => void;
+  vertical?: string;
 }) {
   const [docs, setDocs] = useState<Doc[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
 
@@ -68,6 +71,22 @@ export function KnowledgePanel({
     }
   };
 
+  const handleSeed = async () => {
+    setSeeding(true);
+    try {
+      const res = await fetch("/api/knowledge/seed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organizationId, vertical }),
+      });
+      const json = await res.json();
+      if (!res.ok) alert(json.error || "Seed failed");
+      await refresh();
+    } finally {
+      setSeeding(false);
+    }
+  };
+
   const handleDelete = async (id: string) => {
     await fetch(
       `/api/knowledge?organizationId=${encodeURIComponent(organizationId)}&documentId=${encodeURIComponent(id)}`,
@@ -89,6 +108,25 @@ export function KnowledgePanel({
           </button>
         </div>
         <div className="flex-1 overflow-y-auto p-4 space-y-6">
+          <section className="rounded-xl border border-border bg-muted/30 p-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">
+              Demo corpus for <span className="text-foreground">{vertical}</span>
+            </p>
+            <button
+              type="button"
+              onClick={handleSeed}
+              disabled={seeding || !organizationId}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm hover:bg-muted disabled:opacity-50"
+            >
+              {seeding ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileText className="h-4 w-4" />
+              )}
+              {seeding ? "Seeding…" : "Load sample documents"}
+            </button>
+          </section>
+
           <section>
             <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Upload document
@@ -161,7 +199,7 @@ export function KnowledgePanel({
               ))}
               {!loading && docs.length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  No documents yet. Upload policies, runbooks, or product docs to ground answers.
+                  No documents yet. Upload policies or load samples above.
                 </p>
               )}
             </ul>
