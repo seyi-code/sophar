@@ -13,7 +13,10 @@ export async function getOrCreateChat(input: {
   userId: string;
   chatId?: string | null;
   title?: string;
+  vertical?: string;
 }) {
+  const vertical = input.vertical || "enterprise";
+
   if (input.chatId) {
     const [existing] = await db
       .select()
@@ -25,7 +28,13 @@ export async function getOrCreateChat(input: {
         )
       )
       .limit(1);
-    if (existing) return existing;
+    if (
+      existing &&
+      (!(existing as { vertical?: string }).vertical ||
+        (existing as { vertical?: string }).vertical === vertical)
+    ) {
+      return existing;
+    }
   }
 
   const [chat] = await db
@@ -34,7 +43,8 @@ export async function getOrCreateChat(input: {
       organizationId: input.organizationId,
       userId: input.userId,
       title: input.title || "New chat",
-    })
+      vertical,
+    } as typeof chats.$inferInsert)
     .returning();
   return chat;
 }
@@ -78,18 +88,27 @@ export async function listMessages(chatId: string, limit = 100) {
 
 export async function listChats(
   organizationId: string,
-  userId?: string,
-  limit = 30
+  opts?: { userId?: string; vertical?: string; limit?: number }
 ) {
-  const rows = await db
+  const limit = opts?.limit ?? 30;
+  let rows = await db
     .select()
     .from(chats)
     .where(eq(chats.organizationId, organizationId))
     .orderBy(desc(chats.updatedAt))
-    .limit(limit);
+    .limit(limit * 2);
 
-  if (userId && userId !== "demo-user") {
-    return rows.filter((c) => c.userId === userId || !c.userId);
+  if (opts?.vertical) {
+    rows = rows.filter(
+      (c) =>
+        !(c as { vertical?: string }).vertical ||
+        (c as { vertical?: string }).vertical === opts.vertical
+    );
   }
-  return rows;
+
+  if (opts?.userId && opts.userId !== "demo-user") {
+    rows = rows.filter((c) => c.userId === opts.userId || !c.userId);
+  }
+
+  return rows.slice(0, limit);
 }
