@@ -1,21 +1,19 @@
-/**
- * Shared vertical contract for Sophar.
- * Every vertical is prompts + optional tools + sample corpus.
- * The orchestrator, UI, and RAG layer stay stable.
- */
-
 export type VerticalId =
   | "enterprise"
   | "legal"
   | "financial"
   | "academic"
-  | "healthcare";
+  | "healthcare"
+  | "hr"
+  | "support"
+  | "security"
+  | "engineering"
+  | "sales";
 
 export type VerticalDefinition = {
   id: VerticalId;
   name: string;
   description: string;
-  /** Willingness-to-pay rank (1 = highest priority to ship) */
   priority: number;
   liability: "low" | "medium" | "high" | "critical";
   systemPrompt: string;
