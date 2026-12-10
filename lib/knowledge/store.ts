@@ -1,7 +1,6 @@
 import { eq, and, sql, desc } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { documents, chunks, type Citation } from "@/lib/db/schema";
-import { generateId } from "@/lib/utils/id";
 
 const CHUNK_SIZE = 800;
 const CHUNK_OVERLAP = 120;
@@ -10,11 +9,9 @@ const TOP_K = 8;
 function splitText(text: string, size = CHUNK_SIZE, overlap = CHUNK_OVERLAP): string[] {
   const cleaned = text.replace(/\r\n/g, "\n").trim();
   if (!cleaned) return [];
-
   const paragraphs = cleaned.split(/\n{2,}/);
   const result: string[] = [];
   let current = "";
-
   for (const p of paragraphs) {
     if ((current + "\n\n" + p).length > size && current) {
       result.push(current.trim());
@@ -61,9 +58,7 @@ async function embed(texts: string[]): Promise<number[][]> {
   const json = (await res.json()) as {
     data: Array<{ embedding: number[]; index: number }>;
   };
-  return json.data
-    .sort((a, b) => a.index - b.index)
-    .map((d) => d.embedding);
+  return json.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
 }
 
 export type IngestInput = {
@@ -99,7 +94,6 @@ export async function ingestDocument(input: IngestInput) {
     }
 
     const embeddings = await embed(pieces);
-
     const rows = pieces.map((content, i) => ({
       documentId: doc.id,
       organizationId: input.organizationId,
@@ -137,19 +131,37 @@ export async function ingestDocument(input: IngestInput) {
   }
 }
 
+/** Hybrid: vector similarity + keyword boost for exact titles/phrases. */
 export async function retrieve(
   organizationId: string,
   query: string,
   topK = TOP_K
 ): Promise<Citation[]> {
   const [queryEmbedding] = await embed([query]);
+  const q = query.trim();
+  const like = `%${q.slice(0, 120).replace(/%/g, "")}%`;
+  const fetchK = Math.max(topK * 3, 24);
+
+  type RawHit = {
+    id: string;
+    title: string;
+    snippet: string;
+    source?: string;
+    documentId: string;
+    score: number;
+  };
+  const byId = new Map<string, RawHit>();
+
+  const merge = (hit: RawHit) => {
+    const prev = byId.get(hit.id);
+    if (!prev || hit.score > prev.score) byId.set(hit.id, hit);
+  };
 
   try {
     const results = await db.execute(sql`
       SELECT
         c.id,
         c.content,
-        c.metadata,
         c.document_id,
         d.title,
         d.source,
@@ -159,20 +171,26 @@ export async function retrieve(
       WHERE c.organization_id = ${organizationId}
         AND d.status = 'ready'
       ORDER BY c.embedding <=> ${JSON.stringify(queryEmbedding)}::vector
-      LIMIT ${topK}
+      LIMIT ${fetchK}
     `);
+    const rows =
+      (results as unknown as { rows?: unknown[] }).rows ?? (results as unknown[]);
+    for (const r of rows as Array<Record<string, unknown>>) {
+      merge({
+        id: String(r.id),
+        title: String(r.title || "Untitled"),
+        snippet: String(r.content).slice(0, 400),
+        source: r.source ? String(r.source) : undefined,
+        documentId: String(r.document_id),
+        score: typeof r.score === "number" ? r.score : 0,
+      });
+    }
+  } catch (err) {
+    console.warn("[retrieve] vector path failed", err);
+  }
 
-    const rows = (results as unknown as { rows?: unknown[] }).rows ?? (results as unknown[]);
-    return (rows as Array<Record<string, unknown>>).map((r) => ({
-      id: String(r.id),
-      title: String(r.title || "Untitled"),
-      snippet: String(r.content).slice(0, 400),
-      source: r.source ? String(r.source) : undefined,
-      documentId: String(r.document_id),
-      score: typeof r.score === "number" ? r.score : undefined,
-    }));
-  } catch {
-    const fallback = await db
+  try {
+    const keywordHits = await db
       .select({
         id: chunks.id,
         content: chunks.content,
@@ -186,20 +204,44 @@ export async function retrieve(
         and(
           eq(chunks.organizationId, organizationId),
           eq(documents.status, "ready"),
-          sql`${chunks.content} ILIKE ${"%" + query.slice(0, 80) + "%"}`
+          sql`(
+            ${chunks.content} ILIKE ${like}
+            OR ${documents.title} ILIKE ${like}
+            OR COALESCE(${documents.source}, '') ILIKE ${like}
+          )`
         )
       )
       .orderBy(desc(chunks.createdAt))
-      .limit(topK);
+      .limit(fetchK);
 
-    return fallback.map((r) => ({
+    const qLower = q.toLowerCase();
+    for (const r of keywordHits) {
+      const titleBoost = r.title.toLowerCase().includes(qLower) ? 0.35 : 0;
+      const bodyBoost = r.content.toLowerCase().includes(qLower) ? 0.15 : 0;
+      merge({
+        id: r.id,
+        title: r.title,
+        snippet: r.content.slice(0, 400),
+        source: r.source || undefined,
+        documentId: r.documentId,
+        score: 0.55 + titleBoost + bodyBoost,
+      });
+    }
+  } catch (err) {
+    console.warn("[retrieve] keyword path failed", err);
+  }
+
+  return [...byId.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topK)
+    .map((r) => ({
       id: r.id,
       title: r.title,
-      snippet: r.content.slice(0, 400),
-      source: r.source || undefined,
+      snippet: r.snippet,
+      source: r.source,
       documentId: r.documentId,
+      score: r.score,
     }));
-  }
 }
 
 export async function listDocuments(organizationId: string) {
