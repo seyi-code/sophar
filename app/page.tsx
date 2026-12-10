@@ -7,6 +7,8 @@ import { KnowledgePanel } from "@/components/knowledge/KnowledgePanel";
 import { Onboarding } from "@/components/onboarding/Onboarding";
 import { UsageDashboard } from "@/components/billing/UsageDashboard";
 import { VerticalSwitcher } from "@/components/workspace/VerticalSwitcher";
+import { TeamPanel } from "@/components/team/TeamPanel";
+import { EvalDashboard } from "@/components/eval/EvalDashboard";
 import type { AgentStep, MessagePart, Citation } from "@/lib/db/schema";
 import { BookOpen, Sparkles, Gauge } from "lucide-react";
 
@@ -27,6 +29,8 @@ export default function HomePage() {
   const [isLoading, setIsLoading] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [teamOpen, setTeamOpen] = useState(false);
+  const [evalOpen, setEvalOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -231,6 +235,20 @@ export default function HomePage() {
             <BookOpen className="h-4 w-4" />
             <span className="hidden sm:inline">Knowledge</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setTeamOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
+          >
+            Team
+          </button>
+          <button
+            type="button"
+            onClick={() => setEvalOpen(true)}
+            className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
+          >
+            Eval
+          </button>
         </div>
       </header>
 
@@ -265,7 +283,10 @@ export default function HomePage() {
         organizationId={orgId}
         open={knowledgeOpen}
         onClose={() => setKnowledgeOpen(false)}
+        vertical={vertical}
       />
+      <TeamPanel organizationId={orgId} open={teamOpen} onClose={() => setTeamOpen(false)} />
+      <EvalDashboard organizationId={orgId} open={evalOpen} onClose={() => setEvalOpen(false)} />
     </div>
   );
 }
