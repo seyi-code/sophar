@@ -5,8 +5,9 @@ import { MessageList, type ChatMessage } from "@/components/chat/MessageList";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { KnowledgePanel } from "@/components/knowledge/KnowledgePanel";
 import { Onboarding } from "@/components/onboarding/Onboarding";
+import { UsageDashboard } from "@/components/billing/UsageDashboard";
 import type { AgentStep, MessagePart, Citation } from "@/lib/db/schema";
-import { BookOpen, Sparkles } from "lucide-react";
+import { BookOpen, Sparkles, Gauge } from "lucide-react";
 
 type StreamEvent =
   | { type: "agent_step"; step: AgentStep }
@@ -19,10 +20,12 @@ type StreamEvent =
 export default function HomePage() {
   const [orgId, setOrgId] = useState<string | null>(null);
   const [orgName, setOrgName] = useState("Workspace");
+  const [vertical, setVertical] = useState("enterprise");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streamingSteps, setStreamingSteps] = useState<AgentStep[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -30,10 +33,15 @@ export default function HomePage() {
     try {
       const raw = localStorage.getItem("sophar.org");
       if (raw) {
-        const parsed = JSON.parse(raw) as { id: string; name?: string };
+        const parsed = JSON.parse(raw) as {
+          id: string;
+          name?: string;
+          vertical?: string;
+        };
         if (parsed.id) {
           setOrgId(parsed.id);
           if (parsed.name) setOrgName(parsed.name);
+          if (parsed.vertical) setVertical(parsed.vertical);
         }
       }
     } catch {
@@ -50,8 +58,9 @@ export default function HomePage() {
     try {
       const raw = localStorage.getItem("sophar.org");
       if (raw) {
-        const parsed = JSON.parse(raw) as { name?: string };
+        const parsed = JSON.parse(raw) as { name?: string; vertical?: string };
         if (parsed.name) setOrgName(parsed.name);
+        if (parsed.vertical) setVertical(parsed.vertical);
       }
     } catch {
       /* ignore */
@@ -96,13 +105,14 @@ export default function HomePage() {
               content: m.content,
             })),
             organizationId: orgId,
-            vertical: "enterprise",
+            vertical,
           }),
           signal: controller.signal,
         });
 
         if (!res.ok || !res.body) {
-          throw new Error(`Stream failed: ${res.status}`);
+          const errBody = await res.text();
+          throw new Error(errBody || `Stream failed: ${res.status}`);
         }
 
         const reader = res.body.getReader();
@@ -122,10 +132,10 @@ export default function HomePage() {
 
           for (const line of lines) {
             if (!line.startsWith("data: ")) continue;
-            const raw = line.slice(6).trim();
-            if (!raw || raw === "[DONE]") continue;
+            const rawLine = line.slice(6).trim();
+            if (!rawLine || rawLine === "[DONE]") continue;
             try {
-              const event = JSON.parse(raw) as StreamEvent;
+              const event = JSON.parse(rawLine) as StreamEvent;
               if (event.type === "agent_step") {
                 steps = [...steps.filter((s) => s.agent !== event.step.agent), event.step];
                 setStreamingSteps(steps);
@@ -146,7 +156,7 @@ export default function HomePage() {
                 fullText += `\n\n[Error] ${event.message}`;
               }
             } catch {
-              /* ignore parse errors */
+              /* ignore */
             }
           }
         }
@@ -154,13 +164,7 @@ export default function HomePage() {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? {
-                  ...m,
-                  content: fullText,
-                  parts,
-                  citations,
-                  agentSteps: steps,
-                }
+              ? { ...m, content: fullText, parts, citations, agentSteps: steps }
               : m
           )
         );
@@ -181,7 +185,7 @@ export default function HomePage() {
         abortRef.current = null;
       }
     },
-    [orgId, messages, isLoading]
+    [orgId, messages, isLoading, vertical]
   );
 
   if (!orgId) {
@@ -197,15 +201,27 @@ export default function HomePage() {
           </div>
           <div>
             <div className="text-sm font-semibold">Sophar</div>
-            <div className="text-xs text-muted-foreground">{orgName}</div>
+            <div className="text-xs text-muted-foreground">
+              {orgName} · {vertical}
+            </div>
           </div>
         </div>
-        <button
-          onClick={() => setKnowledgeOpen(true)}
-          className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted"
-        >
-          <BookOpen className="h-4 w-4" /> Knowledge
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setUsageOpen(true)}
+            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted"
+          >
+            <Gauge className="h-4 w-4" /> Usage
+          </button>
+          <button
+            type="button"
+            onClick={() => setKnowledgeOpen(true)}
+            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted"
+          >
+            <BookOpen className="h-4 w-4" /> Knowledge
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 overflow-y-auto px-4 py-6">
@@ -217,6 +233,11 @@ export default function HomePage() {
 
       <ChatInput onSubmit={send} onStop={stop} isLoading={isLoading} />
 
+      <UsageDashboard
+        organizationId={orgId}
+        open={usageOpen}
+        onClose={() => setUsageOpen(false)}
+      />
       <KnowledgePanel
         organizationId={orgId}
         open={knowledgeOpen}
