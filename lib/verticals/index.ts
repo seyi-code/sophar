@@ -79,6 +79,14 @@ import {
   SALES_SAMPLE_DOCS,
   SALES_VERTICAL,
 } from "./sales";
+import {
+  PUBLIC_SECTOR_SYSTEM_PROMPT,
+  PUBLIC_SECTOR_RESEARCHER_PROMPT,
+  PUBLIC_SECTOR_CRITIC_PROMPT,
+  PUBLIC_SECTOR_SYNTHESIZER_PROMPT,
+  PUBLIC_SECTOR_SAMPLE_DOCS,
+  PUBLIC_SECTOR_VERTICAL,
+} from "./public-sector";
 
 export type { VerticalDefinition, VerticalId } from "./types";
 
@@ -240,6 +248,19 @@ export const VERTICALS: Record<VerticalId, VerticalDefinition> = {
     SALES_SYNTHESIZER_PROMPT,
     ["knowledge_search"],
     SALES_SAMPLE_DOCS
+  ),
+  "public-sector": pack(
+    "public-sector",
+    PUBLIC_SECTOR_VERTICAL.name,
+    PUBLIC_SECTOR_VERTICAL.description,
+    11,
+    "high",
+    PUBLIC_SECTOR_SYSTEM_PROMPT,
+    PUBLIC_SECTOR_RESEARCHER_PROMPT,
+    PUBLIC_SECTOR_CRITIC_PROMPT,
+    PUBLIC_SECTOR_SYNTHESIZER_PROMPT,
+    ["knowledge_search", "web_search"],
+    PUBLIC_SECTOR_SAMPLE_DOCS
   ),
 };
 

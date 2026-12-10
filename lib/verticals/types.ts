@@ -8,7 +8,8 @@ export type VerticalId =
   | "support"
   | "security"
   | "engineering"
-  | "sales";
+  | "sales"
+  | "public-sector";
 
 export type VerticalDefinition = {
   id: VerticalId;

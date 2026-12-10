@@ -18,12 +18,14 @@ type StreamEvent =
   | { type: "citations"; citations: Citation[] }
   | { type: "parts"; parts: MessagePart[] }
   | { type: "error"; message: string }
-  | { type: "done"; fullText: string };
+  | { type: "done"; fullText: string }
+  | { type: "chat_id"; chatId: string };
 
 export default function HomePage() {
   const [orgId, setOrgId] = useState<string | null>(null);
   const [orgName, setOrgName] = useState("Workspace");
   const [vertical, setVertical] = useState("enterprise");
+  const [chatId, setChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streamingSteps, setStreamingSteps] = useState<AgentStep[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -53,6 +55,46 @@ export default function HomePage() {
       /* ignore */
     }
   }, []);
+
+  useEffect(() => {
+    if (!orgId) return;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/chat/history?organizationId=${encodeURIComponent(orgId)}`
+        );
+        const json = await res.json();
+        const chats = json.chats || [];
+        if (!chats.length) return;
+        const latest = chats[0];
+        setChatId(latest.id);
+        const mRes = await fetch(
+          `/api/chat/history?organizationId=${encodeURIComponent(orgId)}&chatId=${encodeURIComponent(latest.id)}`
+        );
+        const mJson = await mRes.json();
+        const loaded = (mJson.messages || []).map(
+          (m: {
+            id: string;
+            role: string;
+            content: string;
+            parts?: unknown;
+            agentSteps?: unknown;
+            citations?: unknown;
+          }) => ({
+            id: m.id,
+            role: m.role as "user" | "assistant" | "system",
+            content: m.content,
+            parts: m.parts,
+            agentSteps: m.agentSteps,
+            citations: m.citations,
+          })
+        );
+        if (loaded.length) setMessages(loaded);
+      } catch {
+        /* ignore */
+      }
+    })();
+  }, [orgId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -111,6 +153,7 @@ export default function HomePage() {
             })),
             organizationId: orgId,
             vertical,
+            chatId: chatId || undefined,
           }),
           signal: controller.signal,
         });
@@ -141,7 +184,9 @@ export default function HomePage() {
             if (!rawLine || rawLine === "[DONE]") continue;
             try {
               const event = JSON.parse(rawLine) as StreamEvent;
-              if (event.type === "agent_step") {
+              if (event.type === "chat_id") {
+                setChatId(event.chatId);
+              } else if (event.type === "agent_step") {
                 steps = [...steps.filter((s) => s.agent !== event.step.agent), event.step];
                 setStreamingSteps(steps);
               } else if (event.type === "token") {
@@ -190,7 +235,7 @@ export default function HomePage() {
         abortRef.current = null;
       }
     },
-    [orgId, messages, isLoading, vertical]
+    [orgId, messages, isLoading, vertical, chatId]
   );
 
   if (!orgId) {
@@ -259,7 +304,7 @@ export default function HomePage() {
               <Sparkles className="h-7 w-7" />
             </div>
             <h2 className="text-lg font-semibold capitalize sm:text-xl">
-              {vertical.replaceAll("_", " ")} assistant
+              {vertical.replaceAll("-", " ").replaceAll("_", " ")} assistant
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
               Ask about policies, processes, or product behavior. Sophar researches your knowledge
