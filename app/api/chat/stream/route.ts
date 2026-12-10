@@ -7,6 +7,8 @@ import { eq } from "drizzle-orm";
 import type { CoreMessage } from "ai";
 import { assertWithinLimits, recordUsage } from "@/lib/billing/usage";
 import { writeAuditLog } from "@/lib/billing/audit";
+import { getOrCreateChat, appendMessage } from "@/lib/chat/history";
+import { assertPermission } from "@/lib/auth/rbac";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,20 +44,33 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    let activeChatId = chatId;
-    if (activeChatId) {
-      const last = clientMessages[clientMessages.length - 1];
-      if (last?.role === "user") {
-        const content =
-          typeof last.content === "string"
-            ? last.content
-            : JSON.stringify(last.content);
-        await db.insert(messages).values({
-          chatId: activeChatId,
-          role: "user",
-          content,
-        });
-      }
+    const perm = await assertPermission(organizationId, userId, "chat.write");
+    if (!perm.ok) {
+      return new Response(JSON.stringify({ error: perm.error }), {
+        status: perm.status,
+      });
+    }
+
+    const last = clientMessages[clientMessages.length - 1];
+    const lastContent =
+      typeof last?.content === "string"
+        ? last.content
+        : JSON.stringify(last?.content ?? "");
+
+    const chat = await getOrCreateChat({
+      organizationId,
+      userId,
+      chatId,
+      title: lastContent.slice(0, 80) || "Chat",
+    });
+    const activeChatId = chat.id;
+
+    if (last?.role === "user") {
+      await appendMessage({
+        chatId: activeChatId,
+        role: "user",
+        content: lastContent,
+      });
     }
 
     const encoder = new TextEncoder();
@@ -71,13 +86,15 @@ export async function POST(req: NextRequest) {
 
     const stream = new ReadableStream({
       async start(controller) {
-        const send = (event: StreamEvent) => {
+        const send = (event: StreamEvent | { type: "chat_id"; chatId: string }) => {
           controller.enqueue(
             encoder.encode(`data: ${JSON.stringify(event)}\n\n`)
           );
         };
 
         try {
+          send({ type: "chat_id", chatId: activeChatId });
+
           await recordUsage({
             organizationId,
             userId,
