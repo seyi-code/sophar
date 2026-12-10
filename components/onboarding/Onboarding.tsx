@@ -4,35 +4,29 @@ import { useState } from "react";
 import { Building2, Upload, Sparkles, ArrowRight, Check } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
+const VERTICAL_OPTIONS = [
+  { id: "enterprise", name: "Enterprise Knowledge", blurb: "Policies, HR, runbooks — best starting point" },
+  { id: "legal", name: "Legal / Compliance", blurb: "Contracts and policies with strict citations" },
+  { id: "financial", name: "Financial Research", blurb: "Numbers, filings, models — no invented figures" },
+  { id: "academic", name: "Academic / Scientific", blurb: "Literature-style answers, explicit uncertainty" },
+  { id: "healthcare", name: "Healthcare Ops", blurb: "Internal protocols only — not clinical advice" },
+] as const;
+
 const STEPS = [
-  {
-    id: "workspace",
-    title: "Create your workspace",
-    description: "Enterprise knowledge is isolated per organization. Start with a name.",
-  },
-  {
-    id: "upload",
-    title: "Add knowledge",
-    description: "Upload policies, runbooks, and product docs so answers are grounded.",
-  },
-  {
-    id: "ready",
-    title: "You're ready",
-    description: "Ask questions. Sophar researches, critiques, and synthesizes with citations.",
-  },
+  { id: "workspace", title: "Create your workspace", description: "Knowledge is isolated per organization. Start with a name." },
+  { id: "vertical", title: "Choose a vertical", description: "Domain prompts and tools. You can change this later." },
+  { id: "upload", title: "Add knowledge", description: "Upload policies, runbooks, and product docs so answers are grounded." },
+  { id: "ready", title: "You're ready", description: "Ask questions. Sophar researches, critiques, and synthesizes with citations." },
 ];
 
-export function Onboarding({
-  onComplete,
-}: {
-  onComplete: (organizationId: string) => void;
-}) {
+export function Onboarding({ onComplete }: { onComplete: (organizationId: string) => void }) {
   const [step, setStep] = useState(0);
   const [orgName, setOrgName] = useState("");
   const [orgId, setOrgId] = useState("");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
+  const [vertical, setVertical] = useState("enterprise");
 
   const createWorkspace = async () => {
     if (!orgName.trim()) return;
@@ -41,10 +35,7 @@ export function Onboarding({
       const res = await fetch("/api/organizations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: orgName.trim(),
-          vertical: "enterprise",
-        }),
+        body: JSON.stringify({ name: orgName.trim(), vertical }),
       });
       const json = await res.json();
       if (!res.ok || !json.organization?.id) {
@@ -57,18 +48,14 @@ export function Onboarding({
         JSON.stringify({
           id,
           name: json.organization.name || orgName.trim(),
-          vertical: json.organization.vertical || "enterprise",
+          vertical: json.organization.vertical || vertical,
           slug: json.organization.slug,
         })
       );
-      setStep(1);
+      setStep(2);
     } catch (err) {
       console.error(err);
-      alert(
-        err instanceof Error
-          ? err.message
-          : "Could not create workspace. Check DATABASE_URL and try again."
-      );
+      alert(err instanceof Error ? err.message : "Could not create workspace.");
     } finally {
       setBusy(false);
     }
@@ -76,7 +63,7 @@ export function Onboarding({
 
   const uploadDoc = async () => {
     if (!title.trim() || !content.trim() || !orgId) {
-      setStep(2);
+      setStep(3);
       return;
     }
     setBusy(true);
@@ -92,16 +79,12 @@ export function Onboarding({
           mimeType: "text/plain",
         }),
       });
-      setStep(2);
+      setStep(3);
     } catch {
-      setStep(2);
+      setStep(3);
     } finally {
       setBusy(false);
     }
-  };
-
-  const finish = () => {
-    if (orgId) onComplete(orgId);
   };
 
   return (
@@ -119,13 +102,7 @@ export function Onboarding({
 
         <ol className="mb-6 flex gap-2">
           {STEPS.map((s, i) => (
-            <li
-              key={s.id}
-              className={cn(
-                "h-1.5 flex-1 rounded-full",
-                i <= step ? "bg-sophar-600" : "bg-muted"
-              )}
-            />
+            <li key={s.id} className={cn("h-1.5 flex-1 rounded-full", i <= step ? "bg-sophar-600" : "bg-muted")} />
           ))}
         </ol>
 
@@ -138,21 +115,18 @@ export function Onboarding({
           {step === 0 && (
             <>
               <label className="block text-sm font-medium">Workspace name</label>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Building2 className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <input
-                    value={orgName}
-                    onChange={(e) => setOrgName(e.target.value)}
-                    placeholder="Acme Corp"
-                    className="w-full rounded-md border border-border bg-background py-2 pl-9 pr-3 text-sm"
-                    onKeyDown={(e) => e.key === "Enter" && createWorkspace()}
-                  />
-                </div>
+              <div className="relative">
+                <Building2 className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
+                  placeholder="Acme Corp"
+                  className="w-full rounded-md border border-border bg-background py-2 pl-9 pr-3 text-sm"
+                />
               </div>
               <button
-                onClick={createWorkspace}
-                disabled={busy || !orgName.trim()}
+                onClick={() => orgName.trim() && setStep(1)}
+                disabled={!orgName.trim()}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-sophar-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-sophar-700 disabled:opacity-50"
               >
                 Continue <ArrowRight className="h-4 w-4" />
@@ -161,6 +135,36 @@ export function Onboarding({
           )}
 
           {step === 1 && (
+            <>
+              <div className="space-y-2">
+                {VERTICAL_OPTIONS.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setVertical(v.id)}
+                    className={cn(
+                      "w-full rounded-xl border px-3 py-3 text-left transition",
+                      vertical === v.id
+                        ? "border-sophar-600 bg-sophar-50 ring-1 ring-sophar-600"
+                        : "border-border hover:border-sophar-300"
+                    )}
+                  >
+                    <p className="text-sm font-medium">{v.name}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{v.blurb}</p>
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={createWorkspace}
+                disabled={busy}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-sophar-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-sophar-700 disabled:opacity-50"
+              >
+                {busy ? "Creating…" : "Create workspace"} <ArrowRight className="h-4 w-4" />
+              </button>
+            </>
+          )}
+
+          {step === 2 && (
             <>
               <label className="block text-sm font-medium">Document title</label>
               <input
@@ -178,10 +182,7 @@ export function Onboarding({
                 className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
               />
               <div className="flex gap-2">
-                <button
-                  onClick={() => setStep(2)}
-                  className="flex-1 rounded-md border border-border px-4 py-2.5 text-sm hover:bg-muted"
-                >
+                <button onClick={() => setStep(3)} className="flex-1 rounded-md border border-border px-4 py-2.5 text-sm hover:bg-muted">
                   Skip
                 </button>
                 <button
@@ -195,14 +196,14 @@ export function Onboarding({
             </>
           )}
 
-          {step === 2 && (
+          {step === 3 && (
             <>
-              <div className="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+              <div className="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
                 <Check className="h-5 w-5 shrink-0" />
-                <span>Workspace ready. Start asking grounded questions.</span>
+                <span>Workspace ready ({vertical}). Start asking grounded questions.</span>
               </div>
               <button
-                onClick={finish}
+                onClick={() => orgId && onComplete(orgId)}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-sophar-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-sophar-700"
               >
                 Open Sophar <ArrowRight className="h-4 w-4" />
