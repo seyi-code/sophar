@@ -15,6 +15,7 @@ const OPTIONS = [
   { id: "security", name: "Security / GRC" },
   { id: "engineering", name: "Engineering" },
   { id: "sales", name: "Sales" },
+  { id: "public-sector", name: "Public Sector" },
 ] as const;
 
 export function VerticalSwitcher({
