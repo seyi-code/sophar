@@ -5,28 +5,16 @@ import { db } from "@/lib/db";
 import { chats, messages } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import type { CoreMessage } from "ai";
+import { assertWithinLimits, recordUsage } from "@/lib/billing/usage";
+import { writeAuditLog } from "@/lib/billing/audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/**
- * POST /api/chat/stream
- *
- * Body: {
- *   messages: CoreMessage[],
- *   chatId?: string,
- *   organizationId: string,
- *   vertical?: string
- * }
- *
- * Response: text/event-stream
- * Events: agent_step | token | citations | parts | error | done
- */
 export async function POST(req: NextRequest) {
   try {
     const session = await auth.api.getSession({ headers: req.headers });
-    // Allow unauthenticated in local demo mode
     const userId = session?.user?.id || "demo-user";
 
     const body = await req.json();
@@ -54,7 +42,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Persist user message if chat exists
     let activeChatId = chatId;
     if (activeChatId) {
       const last = clientMessages[clientMessages.length - 1];
@@ -77,6 +64,11 @@ export async function POST(req: NextRequest) {
     let finalParts: unknown[] = [];
     let agentSteps: unknown[] = [];
 
+    const limitError = await assertWithinLimits(organizationId, "deep_run");
+    if (limitError) {
+      return new Response(JSON.stringify({ error: limitError }), { status: 402 });
+    }
+
     const stream = new ReadableStream({
       async start(controller) {
         const send = (event: StreamEvent) => {
@@ -86,6 +78,20 @@ export async function POST(req: NextRequest) {
         };
 
         try {
+          await recordUsage({
+            organizationId,
+            userId,
+            kind: "deep_run",
+            metadata: { vertical },
+          });
+          await writeAuditLog({
+            organizationId,
+            userId,
+            action: "chat.deep_run",
+            resource: activeChatId,
+            metadata: { vertical },
+          });
+
           for await (const event of runOrchestrator({
             messages: clientMessages,
             organizationId,
@@ -104,7 +110,6 @@ export async function POST(req: NextRequest) {
             }
           }
 
-          // Persist assistant message
           if (activeChatId && fullAssistant) {
             await db.insert(messages).values({
               chatId: activeChatId,

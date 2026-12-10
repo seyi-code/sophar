@@ -1,5 +1,5 @@
 -- Sophar schema bootstrap for Neon / Postgres
--- Run once in Neon SQL Editor
+-- Run in Neon SQL Editor (safe to re-run)
 
 CREATE EXTENSION IF NOT EXISTS vector;
 
@@ -54,9 +54,23 @@ CREATE TABLE IF NOT EXISTS organizations (
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   vertical TEXT NOT NULL DEFAULT 'enterprise',
+  plan TEXT NOT NULL DEFAULT 'free',
+  seat_limit INTEGER NOT NULL DEFAULT 3,
+  deep_run_limit INTEGER NOT NULL DEFAULT 50,
+  document_limit INTEGER NOT NULL DEFAULT 25,
+  stripe_customer_id TEXT,
+  stripe_subscription_id TEXT,
   created_at TIMESTAMP NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+-- Existing DBs: add plan columns if missing
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS plan TEXT NOT NULL DEFAULT 'free';
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS seat_limit INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS deep_run_limit INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS document_limit INTEGER NOT NULL DEFAULT 25;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
 
 CREATE TABLE IF NOT EXISTS members (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -112,3 +126,26 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 CREATE INDEX IF NOT EXISTS chunks_org_idx ON chunks(organization_id);
 CREATE INDEX IF NOT EXISTS chunks_doc_idx ON chunks(document_id);
+
+CREATE TABLE IF NOT EXISTS usage_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id TEXT,
+  kind TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  metadata JSONB DEFAULT '{}',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS usage_events_org_idx ON usage_events(organization_id);
+CREATE INDEX IF NOT EXISTS usage_events_kind_idx ON usage_events(kind);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id TEXT,
+  action TEXT NOT NULL,
+  resource TEXT,
+  metadata JSONB DEFAULT '{}',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS audit_logs_org_idx ON audit_logs(organization_id);
