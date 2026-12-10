@@ -82,6 +82,12 @@ export const organizations = pgTable("organizations", {
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   vertical: text("vertical").default("enterprise").notNull(),
+  plan: text("plan").default("free").notNull(),
+  seatLimit: integer("seat_limit").default(3).notNull(),
+  deepRunLimit: integer("deep_run_limit").default(50).notNull(),
+  documentLimit: integer("document_limit").default(25).notNull(),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -104,45 +110,64 @@ export const members = pgTable(
   })
 );
 
-export const chats = pgTable("chats", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  organizationId: uuid("organization_id")
-    .notNull()
-    .references(() => organizations.id, { onDelete: "cascade" }),
-  userId: text("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  title: text("title"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+export const chats = pgTable(
+  "chats",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => ({
+    orgIdx: index("chats_org_idx").on(t.organizationId),
+    userIdx: index("chats_user_idx").on(t.userId),
+  })
+);
 
-export const messages = pgTable("messages", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  chatId: uuid("chat_id")
-    .notNull()
-    .references(() => chats.id, { onDelete: "cascade" }),
-  role: text("role").notNull(),
-  content: text("content").notNull(),
-  parts: jsonb("parts").$type<MessagePart[]>(),
-  citations: jsonb("citations").$type<Citation[]>(),
-  agentSteps: jsonb("agent_steps").$type<AgentStep[]>(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    chatId: uuid("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    content: text("content"),
+    parts: jsonb("parts").$type<MessagePart[]>(),
+    agentSteps: jsonb("agent_steps").$type<AgentStep[]>(),
+    citations: jsonb("citations").$type<Citation[]>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => ({
+    chatIdx: index("messages_chat_idx").on(t.chatId),
+  })
+);
 
-export const documents = pgTable("documents", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  organizationId: uuid("organization_id")
-    .notNull()
-    .references(() => organizations.id, { onDelete: "cascade" }),
-  title: text("title").notNull(),
-  source: text("source"),
-  mimeType: text("mime_type"),
-  status: text("status").default("processing").notNull(),
-  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    source: text("source"),
+    mimeType: text("mime_type"),
+    status: text("status").default("pending").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => ({
+    orgIdx: index("documents_org_idx").on(t.organizationId),
+  })
+);
 
 export const chunks = pgTable(
   "chunks",
@@ -158,12 +183,49 @@ export const chunks = pgTable(
     chunkIndex: integer("chunk_index").notNull(),
     tokenCount: integer("token_count"),
     embedding: vector("embedding"),
-    metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (t) => ({
-    orgIdx: index("chunks_org_idx").on(t.organizationId),
     docIdx: index("chunks_doc_idx").on(t.documentId),
+    orgIdx: index("chunks_org_idx").on(t.organizationId),
+  })
+);
+
+export const usageEvents = pgTable(
+  "usage_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id"),
+    kind: text("kind").notNull(),
+    quantity: integer("quantity").default(1).notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => ({
+    orgIdx: index("usage_events_org_idx").on(t.organizationId),
+    kindIdx: index("usage_events_kind_idx").on(t.kind),
+  })
+);
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id"),
+    action: text("action").notNull(),
+    resource: text("resource"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => ({
+    orgIdx: index("audit_logs_org_idx").on(t.organizationId),
   })
 );
 
@@ -177,6 +239,8 @@ export const organizationsRelations = relations(organizations, ({ many }) => ({
   members: many(members),
   chats: many(chats),
   documents: many(documents),
+  usageEvents: many(usageEvents),
+  auditLogs: many(auditLogs),
 }));
 
 export const chatsRelations = relations(chats, ({ one, many }) => ({
