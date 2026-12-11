@@ -9,6 +9,7 @@ import { UsageDashboard } from "@/components/billing/UsageDashboard";
 import { VerticalSwitcher } from "@/components/workspace/VerticalSwitcher";
 import { TeamPanel } from "@/components/team/TeamPanel";
 import { EvalDashboard } from "@/components/eval/EvalDashboard";
+import { UserMenu } from "@/components/auth/UserMenu";
 import type { AgentStep, MessagePart, Citation } from "@/lib/db/schema";
 import { BookOpen, Sparkles, Gauge } from "lucide-react";
 
@@ -33,8 +34,14 @@ export default function HomePage() {
   const [usageOpen, setUsageOpen] = useState(false);
   const [teamOpen, setTeamOpen] = useState(false);
   const [evalOpen, setEvalOpen] = useState(false);
+  const [role, setRole] = useState<string | null>("owner");
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const canTeam = role === "owner" || role === "admin";
+  const canEval = role === "owner" || role === "admin";
+  const canKnowledge = role !== "viewer";
+  const canChat = role !== "viewer";
 
   useEffect(() => {
     try {
@@ -56,22 +63,29 @@ export default function HomePage() {
     }
   }, []);
 
+  // Load history for THIS vertical only; re-run when vertical changes
   useEffect(() => {
     if (!orgId) return;
+    let cancelled = false;
+    setChatId(null);
+    setMessages([]);
+    setStreamingSteps([]);
+
     (async () => {
       try {
         const res = await fetch(
-          `/api/chat/history?organizationId=${encodeURIComponent(orgId)}`
+          `/api/chat/history?organizationId=${encodeURIComponent(orgId)}&vertical=${encodeURIComponent(vertical)}`
         );
         const json = await res.json();
         const chats = json.chats || [];
-        if (!chats.length) return;
+        if (cancelled || !chats.length) return;
         const latest = chats[0];
         setChatId(latest.id);
         const mRes = await fetch(
           `/api/chat/history?organizationId=${encodeURIComponent(orgId)}&chatId=${encodeURIComponent(latest.id)}`
         );
         const mJson = await mRes.json();
+        if (cancelled) return;
         const loaded = (mJson.messages || []).map(
           (m: {
             id: string;
@@ -94,7 +108,11 @@ export default function HomePage() {
         /* ignore */
       }
     })();
-  }, [orgId]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, vertical]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -122,7 +140,7 @@ export default function HomePage() {
 
   const send = useCallback(
     async (text: string) => {
-      if (!orgId || !text.trim() || isLoading) return;
+      if (!orgId || !text.trim() || isLoading || !canChat) return;
 
       const userMsg: ChatMessage = {
         id: `user-${Date.now()}`,
@@ -235,7 +253,7 @@ export default function HomePage() {
         abortRef.current = null;
       }
     },
-    [orgId, messages, isLoading, vertical, chatId]
+    [orgId, messages, isLoading, vertical, chatId, canChat]
   );
 
   if (!orgId) {
@@ -271,29 +289,36 @@ export default function HomePage() {
             <Gauge className="h-4 w-4" />
             <span className="hidden sm:inline">Usage</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setKnowledgeOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
-            title="Knowledge"
-          >
-            <BookOpen className="h-4 w-4" />
-            <span className="hidden sm:inline">Knowledge</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTeamOpen(true)}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
-          >
-            Team
-          </button>
-          <button
-            type="button"
-            onClick={() => setEvalOpen(true)}
-            className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
-          >
-            Eval
-          </button>
+          {canKnowledge && (
+            <button
+              type="button"
+              onClick={() => setKnowledgeOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
+              title="Knowledge"
+            >
+              <BookOpen className="h-4 w-4" />
+              <span className="hidden sm:inline">Knowledge</span>
+            </button>
+          )}
+          {canTeam && (
+            <button
+              type="button"
+              onClick={() => setTeamOpen(true)}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
+            >
+              Team
+            </button>
+          )}
+          {canEval && (
+            <button
+              type="button"
+              onClick={() => setEvalOpen(true)}
+              className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 text-xs hover:bg-muted sm:px-3 sm:text-sm"
+            >
+              Eval
+            </button>
+          )}
+          <UserMenu organizationId={orgId} onRole={setRole} />
         </div>
       </header>
 
@@ -307,8 +332,9 @@ export default function HomePage() {
               {vertical.replaceAll("-", " ").replaceAll("_", " ")} assistant
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Ask about policies, processes, or product behavior. Sophar researches your knowledge
-              base and answers with citations.
+              {canChat
+                ? "Ask about policies, processes, or product behavior. Answers are grounded in this vertical\'s knowledge."
+                : "You have view-only access. Switch account or ask an admin for chat permission."}
             </p>
           </div>
         ) : (
@@ -317,21 +343,41 @@ export default function HomePage() {
         <div ref={bottomRef} />
       </main>
 
-      <ChatInput onSubmit={send} onStop={stop} isLoading={isLoading} />
+      {canChat ? (
+        <ChatInput onSubmit={send} onStop={stop} isLoading={isLoading} />
+      ) : (
+        <div className="border-t border-border px-4 py-3 text-center text-xs text-muted-foreground">
+          Viewer role — chat disabled
+        </div>
+      )}
 
       <UsageDashboard
         organizationId={orgId}
         open={usageOpen}
         onClose={() => setUsageOpen(false)}
       />
-      <KnowledgePanel
-        organizationId={orgId}
-        open={knowledgeOpen}
-        onClose={() => setKnowledgeOpen(false)}
-        vertical={vertical}
-      />
-      <TeamPanel organizationId={orgId} open={teamOpen} onClose={() => setTeamOpen(false)} />
-      <EvalDashboard organizationId={orgId} open={evalOpen} onClose={() => setEvalOpen(false)} />
+      {canKnowledge && (
+        <KnowledgePanel
+          organizationId={orgId}
+          open={knowledgeOpen}
+          onClose={() => setKnowledgeOpen(false)}
+          vertical={vertical}
+        />
+      )}
+      {canTeam && (
+        <TeamPanel
+          organizationId={orgId}
+          open={teamOpen}
+          onClose={() => setTeamOpen(false)}
+        />
+      )}
+      {canEval && (
+        <EvalDashboard
+          organizationId={orgId}
+          open={evalOpen}
+          onClose={() => setEvalOpen(false)}
+        />
+      )}
     </div>
   );
 }

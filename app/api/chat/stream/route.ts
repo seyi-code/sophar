@@ -57,11 +57,13 @@ export async function POST(req: NextRequest) {
         ? last.content
         : JSON.stringify(last?.content ?? "");
 
+    // CRITICAL: pass vertical so chats stay scoped per vertical
     const chat = await getOrCreateChat({
       organizationId,
       userId,
       chatId,
       title: lastContent.slice(0, 80) || "Chat",
+      vertical,
     });
     const activeChatId = chat.id;
 
