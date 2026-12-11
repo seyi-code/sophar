@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
     const userId = session?.user?.id || "demo-user";
     const organizationId = req.nextUrl.searchParams.get("organizationId") || "";
     const chatId = req.nextUrl.searchParams.get("chatId");
+    const vertical = req.nextUrl.searchParams.get("vertical") || undefined;
 
     if (!organizationId) {
       return Response.json({ error: "organizationId required" }, { status: 400 });
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const chats = await listChats(organizationId, userId);
+    const chats = await listChats(organizationId, { userId, vertical });
     return Response.json({ chats });
   } catch (err) {
     console.error("[chat/history GET]", err);
@@ -66,6 +67,7 @@ export async function POST(req: NextRequest) {
       organizationId,
       userId,
       title: body.title || "New chat",
+      vertical: body.vertical || "enterprise",
     });
 
     return Response.json({ chat });
